@@ -175,7 +175,7 @@ python -m evaluate_wrt_control_points --estimate demo/estimate/sequence_1_19.txt
 To learn more about the control points and sparse evaluation, refer to Section 4.1 and 4.2 of our paper.
 
 ### Evaluation w.r.t Pseudo-GT
-This script evaluates the estimated trajectory w.r.t. the pseudo-dense ground truth from our ground-truthing pipeline. It requires the alignment obtained from the sparse evaluation (w.r.t. control points). The script computes the pose recall @ 1m and @ 5m, after aligning the estimated trajectory to the pseudo-ground truth.
+This script evaluates the estimated trajectory w.r.t. the pseudo-dense ground truth from our ground-truthing pipeline. It requires the alignment obtained from the sparse evaluation (w.r.t. control points). The script computes the pose recall @ 1m and @ 5m, after aligning the estimated trajectory to the pseudo-ground truth. If the sparse evaluation could not estimate that alignment because too few control points were triangulated, the estimated trajectory is instead aligned to the pseudo-ground truth itself with Umeyama alignment, so a partial trajectory still receives the recall of the part it covers.
 
 Pose recall uses all input pseudo-GT keyframes as the denominator; missing estimates count as unrecalled.
 
