@@ -47,6 +47,7 @@ To learn more about the dataset, please refer to our main dataset website or our
   - [Evaluation w.r.t. Control Points](#evaluation-wrt-control-points)
   - [Evaluation w.r.t. Pseudo-GT](#evaluation-wrt-pseudo-gt)
   - [EVO Evaluation w.r.t. MPS](#evo-evaluation-wrt-mps)
+  - [Running the tests](#running-the-tests)
 - [Converting VRS to ASL/ROSbag format](#converting-vrs-to-aslrosbag-format)
 - [Example Visual-Inertial Optimization](#example-visual-inertial-optimization)
 - [BibTeX Citation](#bibtex-citation)
@@ -174,7 +175,7 @@ python -m evaluate_wrt_control_points --estimate demo/estimate/sequence_1_19.txt
 To learn more about the control points and sparse evaluation, refer to Section 4.1 and 4.2 of our paper.
 
 ### Evaluation w.r.t Pseudo-GT
-This script evaluates the estimated trajectory w.r.t. the pseudo-dense ground truth from our ground-truthing pipeline. It requires the alignment obtained from the sparse evaluation (w.r.t. control points). The script computes the pose recall @ 1m and @ 5m, after aligning the estimated trajectory to the pseudo-ground truth.
+This script evaluates the estimated trajectory w.r.t. the pseudo-dense ground truth from our ground-truthing pipeline. It requires the alignment obtained from the sparse evaluation (w.r.t. control points). The script computes the pose recall @ 1m and @ 5m, after aligning the estimated trajectory to the pseudo-ground truth. If the sparse evaluation could not estimate that alignment because too few control points were triangulated, the estimated trajectory is instead aligned to the pseudo-ground truth itself with Umeyama alignment, so a partial trajectory still receives the recall of the part it covers.
 
 Pose recall uses all input pseudo-GT keyframes as the denominator; missing estimates count as unrecalled.
 
@@ -195,6 +196,12 @@ python -m evaluate_wrt_mps --estimate demo/estimate/R_01_easy.txt \
 ```
 
 This method is used to evaluate results on the controlled experimental set, where the gt estimate file is built directly from the MPS estimated trajectory.
+
+### Running the tests
+The evaluation code is covered by tests in `tests/`. They build a small synthetic scene (a stereo rig moving past a wall of control points) so no dataset download is needed, and they run in CI on every pull request. To run them locally:
+```bash
+python -m pytest tests
+```
 
 ## Converting VRS to ASL/ROSbag format
 
