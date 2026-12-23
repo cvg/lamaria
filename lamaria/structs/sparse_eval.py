@@ -9,6 +9,7 @@ import pycolmap.cost_functions
 
 from .. import logger
 from .control_point import ControlPoint, ControlPointSummary
+from .monocular import CAM1_ID, ScaledBaselineCost
 
 
 @dataclass(slots=True)
@@ -20,6 +21,10 @@ class SparseEvalVariables:
     log_scale: np.ndarray = field(
         default_factory=lambda: np.array(0.0, dtype=np.float64)
     )
+
+    # Keep the auxiliary parameter blocks separate from scored triangulations.
+    auxiliary: dict[int, np.ndarray] = field(default_factory=dict)
+    baseline: np.ndarray | None = None
 
     @classmethod
     def create_from_inputs(
@@ -104,6 +109,7 @@ def add_residuals_for_sparse_eval(
             logger.info(f"Control point {tag_id} not triangulated")
             continue
 
+        variables.auxiliary[tag_id] = tri
         point2d_cov = np.eye(2)
 
         obs = cp.inlier_detections
@@ -113,6 +119,14 @@ def add_residuals_for_sparse_eval(
             camera = reconstruction.cameras[image.camera_id]
 
             point2d = np.asarray(point2d, dtype=np.float64).reshape(2, 1)
+            if variables.baseline is not None and image.camera_id == CAM1_ID:
+                cost = ScaledBaselineCost(
+                    camera, point2d, pose, variables.baseline
+                )
+                problem.add_residual_block(
+                    cost, loss, [tri, variables.log_scale]
+                )
+                continue
             cost = pycolmap.cost_functions.ReprojErrorCost(
                 camera.model,
                 point2d_cov,
