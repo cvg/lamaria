@@ -3,12 +3,19 @@ import sys
 from pathlib import Path
 
 from lamaria import logger
-from lamaria.eval.sparse_evaluation import evaluate_wrt_control_points
+from lamaria.eval.sparse_evaluation import (
+    evaluate_monocular,
+    evaluate_wrt_control_points,
+)
 from lamaria.structs.control_point import (
     load_cp_json,
     run_control_point_triangulation,
 )
-from lamaria.structs.trajectory import Trajectory
+from lamaria.structs.trajectory import (
+    DEFAULT_MODALITY,
+    INPUT_MODALITIES,
+    Trajectory,
+)
 from lamaria.utils.aria import initialize_reconstruction_from_calibration_file
 from lamaria.utils.metrics import (
     calculate_control_point_recall,
@@ -21,7 +28,7 @@ def run(
     cp_json_file: Path,
     device_calibration_json: Path,
     output_path: Path,
-    corresponding_sensor: str = "imu",
+    input_modality: str = DEFAULT_MODALITY,
 ) -> bool:
     """Run sparse evaluation for sequences that observe control points.
 
@@ -32,8 +39,8 @@ def run(
         device_calibration_json (Path): Path to the device calibration JSON.
         output_path (Path): Directory where intermediate data and
         evaluation results will be saved.
-        corresponding_sensor (str): The reference sensor to use
-        ("imu" or "cam0").
+        input_modality: Sensor inputs used by the method. Visual-only
+            methods submit world_from_cam0, inertial methods world_from_imu.
 
     Returns:
         bool: True if the evaluation was successful, False otherwise.
@@ -44,8 +51,13 @@ def run(
         timestamp tx ty tz qx qy qz qw
         ```
     """
+    if input_modality not in INPUT_MODALITIES:
+        logger.error(f"Unknown input modality: {input_modality}")
+        return False
     traj = Trajectory.load_from_file(
-        estimate, invert_poses=False, corresponding_sensor=corresponding_sensor
+        estimate,
+        invert_poses=False,
+        input_modality=input_modality,
     )
     if not traj.is_loaded():
         logger.error("Estimate could not be loaded")
@@ -60,15 +72,11 @@ def run(
         init_reconstruction, timestamp_to_images
     )
 
-    run_control_point_triangulation(
-        reconstruction,
-        control_points,
-    )
-
-    result = evaluate_wrt_control_points(
-        reconstruction,
-        control_points,
-    )
+    if input_modality == "monocular":
+        result = evaluate_monocular(reconstruction, control_points)
+    else:
+        run_control_point_triangulation(reconstruction, control_points)
+        result = evaluate_wrt_control_points(reconstruction, control_points)
 
     if result is None:
         logger.error("Sparse evaluation failed.")
@@ -116,11 +124,11 @@ if __name__ == "__main__":
         "and evaluation results will be saved",
     )
     parser.add_argument(
-        "--corresponding_sensor",
-        type=str,
-        default="imu",
-        choices=["imu", "cam0"],
-        help="The sensor in which the poses are expressed.",
+        "--input_modality",
+        choices=INPUT_MODALITIES,
+        default=DEFAULT_MODALITY,
+        help="Visual-only methods submit world_from_cam0 poses. Inertial "
+        "methods submit world_from_imu poses (default: %(default)s).",
     )
     args = parser.parse_args()
 
@@ -129,6 +137,6 @@ if __name__ == "__main__":
         args.cp_json_file,
         args.device_calibration_json,
         args.output_path,
-        args.corresponding_sensor,
+        args.input_modality,
     )
     sys.exit(0 if success else 1)
