@@ -1,10 +1,14 @@
-"""Render detections once in metres and rescale only submitted translations."""
+"""Test monocular evaluation with fixed survey points and image detections."""
 
+import os
 import unittest
+from copy import deepcopy
+from pathlib import Path
 from unittest.mock import patch
 
 import numpy as np
 import pycolmap
+from scipy.spatial.transform import Rotation
 
 import evaluate_wrt_control_points as cli
 from lamaria.eval import sparse_evaluation as evaluation
@@ -12,7 +16,18 @@ from lamaria.structs.control_point import ControlPoint
 from lamaria.structs.monocular import ScaledBaselineCost, scaled_pose
 from lamaria.structs.trajectory import Trajectory
 from lamaria.utils.constants import ARIA_CAMERAS
-from lamaria.utils.metrics import calculate_error
+from lamaria.utils.metrics import calculate_control_point_score, calculate_error
+
+# Per-axis Gaussian sigmas (metres, radians) and expected CP score range.
+# Small errors can still score 100 because of the 5 cm scoring plateau.
+POSE_NOISE = (
+    (0.0, 0.0, (100, 100)),
+    (0.05, 0.0, (95, 100)),
+    (0.0, 0.01, (95, 100)),
+    (0.01, 0.001, (95, 100)),
+    (0.05, 0.005, (95, 100)),
+    (0.10, 0.010, (80, 99.5)),
+)
 
 BASELINE = np.array([-0.14, 0.01, 0.0])
 POINTS = np.array(
@@ -26,7 +41,7 @@ POINTS = np.array(
 )
 
 
-def scene(factor, baseline=BASELINE, input_modality="monocular"):
+def synthetic_scene(factor=1.0, baseline=BASELINE, input_modality="monocular"):
     rec = pycolmap.Reconstruction()
     rig = pycolmap.Rig(rig_id=1)
     for i in (1, 2, 3):
@@ -74,10 +89,90 @@ def scene(factor, baseline=BASELINE, input_modality="monocular"):
             points[i].image_name_to_detection[name] = rec.cameras[
                 cid
             ].img_from_cam(xyz)
+    return rec, points, traj, ts
+
+
+def scene(factor, baseline=BASELINE, input_modality="monocular"):
+    rec, points, traj, ts = synthetic_scene(factor, baseline, input_modality)
     return traj.add_estimate_poses_to_reconstruction(rec, ts), points
 
 
 class MonocularTest(unittest.TestCase):
+    def check_sim3_score(self, rec, points, gt, ts, *, levels, tolerance):
+        transform = pycolmap.Sim3d(
+            7.0,
+            pycolmap.Rotation3d(np.array([0.2, -0.4, 0.4, 0.8])),
+            np.array([3.0, -5.0, 2.0]),
+        )
+
+        def evaluate(traj):
+            reconstruction = traj.add_estimate_poses_to_reconstruction(
+                pycolmap.Reconstruction(rec), ts
+            )
+            pycolmap.set_random_seed(0)
+            result = evaluation.evaluate_monocular(
+                reconstruction, deepcopy(points)
+            )
+            self.assertIsNotNone(result)
+            return calculate_control_point_score(result), result.alignment.scale
+
+        # Reuse the same perturbation directions at every noise level.
+        noise = np.random.default_rng(42).standard_normal((len(gt), 6))
+        for sigma_m, sigma_rad, (low, high) in levels:
+            with self.subTest(sigma_m=sigma_m, sigma_rad=sigma_rad):
+                trajectory = deepcopy(gt)
+                for pose, sample in zip(trajectory.poses, noise, strict=True):
+                    pose.translation += sigma_m * sample[:3]
+                    rotation = Rotation.from_rotvec(sigma_rad * sample[3:])
+                    pose.rotation = pose.rotation * pycolmap.Rotation3d(
+                        rotation.as_quat()
+                    )
+
+                # Apply the Sim(3) after perturbing in metric coordinates.
+                score, scale = evaluate(trajectory)
+                trajectory.transform(transform)
+                new_score, new_scale = evaluate(trajectory)
+                self.assertAlmostEqual(
+                    new_scale * transform.scale, scale, delta=1e-4
+                )
+                self.assertAlmostEqual(new_score, score, delta=tolerance)
+
+                for value in (score, new_score):
+                    self.assertGreaterEqual(value, low)
+                    self.assertLessEqual(value, high)
+
+    def test_sim3_score_with_pose_noise(self):
+        self.check_sim3_score(
+            *synthetic_scene(), levels=POSE_NOISE, tolerance=0.5
+        )
+
+    def test_demo_sim3_score_with_pose_noise(self):
+        # Use the public quickstart data when available.
+        root = Path(os.environ.get("LAMARIA_DEMO_DIR", "demo"))
+        seq = root / "sequence_1_19"
+        if not seq.exists():
+            self.skipTest("Run quickstart.sh to download sequence_1_19")
+        rec = cli.initialize_reconstruction_from_calibration_file(
+            seq / "aria_calibrations/sequence_1_19.json"
+        )
+        points, ts = cli.load_cp_json(
+            seq / "ground_truth/control_points/sequence_1_19.json"
+        )
+        gt = Trajectory.load_from_file(
+            seq / "ground_truth/pGT/sequence_1_19.txt",
+            invert_poses=False,
+            input_modality="monocular",
+        )
+        # The demo has enough observations to test larger pose errors.
+        levels = (
+            *POSE_NOISE,
+            (0.20, 0.020, (80, 95)),
+            (0.50, 0.050, (50, 80)),
+        )
+        self.check_sim3_score(
+            rec, points, gt, ts, levels=levels, tolerance=0.05
+        )
+
     def test_single_pass_scale_invariance(self):
         for factor in (0.01, 1.0, 100.0):
             with self.subTest(factor=factor):
