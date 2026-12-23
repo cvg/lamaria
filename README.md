@@ -165,11 +165,40 @@ To perform the evaluation on the downloaded demo data:
 python -m evaluate_wrt_control_points --estimate demo/estimate/sequence_1_19.txt \
        --cp_json_file demo/sequence_1_19/ground_truth/control_points/sequence_1_19.json \
        --device_calibration_json demo/sequence_1_19/aria_calibrations/sequence_1_19.json \
-       --corresponding_sensor imu \
+       --input_modality binocular_inertial \
        --output_path demo_outputs/eval_cp
 ```
 
-*This command evaluates the provided estimate w.r.t. control points and stores the results in `demo/eval_cp`. The `--corresponding_sensor` flag indicates which sensor the poses are expressed in (e.g., `imu` or `cam0`). Note that the evaluation by default assumes that the estimated trajectory (from the estimate file) includes transformations from the IMU to the world frame (world_from_imu).*
+The command saves the alignment and control point results in
+`demo_outputs/eval_cp`. Choose `--input_modality` according to the sensors
+used by the method. The evaluator derives the pose frame from this choice.
+
+| Input modality | Expected poses | Translation units |
+| --- | --- | --- |
+| `monocular` | `world_from_cam0` | Arbitrary |
+| `binocular` | `world_from_cam0` | Metres |
+| `monocular_inertial` | `world_from_imu` | Metres |
+| `binocular_inertial` (default) | `world_from_imu` | Metres |
+
+#### Monocular trajectories with unknown scale
+
+Only `--input_modality monocular` enables joint scale refinement.
+The evaluator initializes scale from cam0 observations, then triangulates
+with both cameras. A single stereo refinement shares the Sim(3) scale
+between survey alignment and cam1 reprojection, keeping the physical
+baseline fixed. It retriangulates once at the final scale for scoring.
+The saved alignment maps the original input trajectory to survey coordinates.
+
+Repeated cam0 observations from a single camera center count as a miss,
+even when cam0 triangulation fails. A single cam0 observation remains
+eligible for stereo triangulation. Evaluation can proceed without cam1
+inliers. Only the final image triangulations contribute to the score.
+An auxiliary point behind a camera during refinement does not disqualify
+the trajectory.
+
+Evaluation fails if cam0 initialization fails, the joint solve does not
+converge, or either estimated scale is nonfinite or nonpositive. Check the
+exit status before using the saved alignment.
 
 To learn more about the control points and sparse evaluation, refer to Section 4.1 and 4.2 of our paper.
 
