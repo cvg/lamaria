@@ -7,6 +7,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 import numpy as np
+import pyceres
 import pycolmap
 from scipy.spatial.transform import Rotation
 
@@ -209,6 +210,19 @@ class MonocularTest(unittest.TestCase):
         # Check the first stereo pass before joint refinement can move scale.
         stereo = triangulate.call_args_list[1]
         self.assertAlmostEqual(stereo.kwargs["scale"], 0.5, places=5)
+
+    def test_joint_solution_usability(self):
+        for termination, accepted in (
+            (pyceres.TerminationType.NO_CONVERGENCE, True),
+            (pyceres.TerminationType.FAILURE, False),
+        ):
+            with self.subTest(termination=termination):
+                rec, points = scene(1.0)
+                summary = pyceres.SolverSummary()
+                summary.termination_type = termination
+                with patch.object(evaluation, "_solve", return_value=summary):
+                    result = evaluation.evaluate_monocular(rec, points)
+                self.assertEqual(result is not None, accepted)
 
     def test_metric_rig_unchanged(self):
         rec, points = scene(1.0)

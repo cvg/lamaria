@@ -133,12 +133,8 @@ def evaluate_monocular(
     joint.baseline = baseline
     summary = _solve(reconstruction, joint)
     scale = joint.sim3d.scale
-    if (
-        summary.termination_type != pyceres.TerminationType.CONVERGENCE
-        or not np.isfinite(scale)
-        or scale <= 0
-    ):
-        logger.error("Joint stereo alignment did not converge to a valid scale")
+    if not summary.IsSolutionUsable() or not np.isfinite(scale) or scale <= 0:
+        logger.error("Unusable joint stereo solution or invalid scale")
         return None
 
     # Survey priors affect auxiliary points. Only score image triangulations.
