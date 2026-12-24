@@ -16,6 +16,14 @@ from ..utils.timestamps import (
     matching_time_indices,
 )
 
+DEFAULT_MODALITY = "binocular_inertial"
+INPUT_MODALITIES = (
+    "monocular",
+    "binocular",
+    "monocular_inertial",
+    "binocular_inertial",
+)
+
 
 def _round_ns(x: str | int | float) -> int:
     # works for "5120...274.999939", "5.12e11", or ints
@@ -38,30 +46,35 @@ class Trajectory:
     Attributes:
         invert_poses (bool): Whether to invert poses to
         rig_from_world format.
-        corresponding_sensor (str): The reference sensor to in which
-        the trajectory is represented ("imu" or "cam0").
+        input_modality (str): Visual-only methods supply cam0 poses.
+            Inertial methods supply IMU poses.
     """
 
     invert_poses: bool = True
-    corresponding_sensor: str = "imu"
+    input_modality: str = DEFAULT_MODALITY
     _timestamps: list[int] = field(default_factory=list[int])
     _poses: list[pycolmap.Rigid3d] = field(
         default_factory=list[pycolmap.Rigid3d]
     )
+
+    def __post_init__(self) -> None:
+        if self.input_modality not in INPUT_MODALITIES:
+            raise ValueError(f"Unknown input modality: {self.input_modality}")
+
+    @property
+    def uses_imu(self) -> bool:
+        return self.input_modality.endswith("_inertial")
 
     @classmethod
     def load_from_file(
         cls,
         path: str | Path,
         invert_poses: bool = True,
-        corresponding_sensor: str = "imu",
+        input_modality: str = DEFAULT_MODALITY,
     ) -> "Trajectory":
         """Parse the file, validate format, populate timestamps & poses."""
-        self = cls()
-        self.clear()
+        self = cls(invert_poses=invert_poses, input_modality=input_modality)
         path = Path(path)
-        self.invert_poses = invert_poses
-        self.corresponding_sensor = corresponding_sensor
 
         if not path.exists():
             raise FileNotFoundError(f"Estimate file not found: {path}")
@@ -250,7 +263,7 @@ class Trajectory:
 
         rig = reconstruction.rig(rig_id=imu_id)
 
-        if self.corresponding_sensor == "imu":
+        if self.uses_imu:
             transform = pycolmap.Rigid3d()
         else:
             # left camera poses are provided

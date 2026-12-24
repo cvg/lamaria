@@ -73,7 +73,7 @@ def convert_estimate_into_timed_reconstruction(
         timestamps_to_images, estimate.timestamps
     )
 
-    assert estimate.corresponding_sensor == "imu"
+    assert estimate.uses_imu
     timestamps = list(est_timestamps_to_images.keys())
     assert len(estimate.poses) == len(timestamps), (
         "The length of traj.poses and timestamps should be equal"

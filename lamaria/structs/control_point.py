@@ -11,6 +11,7 @@ from ..utils.constants import (
     CUSTOM_ORIGIN_COORDINATES,
 )
 from ..utils.timestamps import get_timestamp_to_images
+from .monocular import CAM0_ID, scaled_pose
 
 ControlPoints = dict[int, "ControlPoint"]
 
@@ -168,6 +169,10 @@ def transform_triangulated_control_points(
 def run_control_point_triangulation(
     reconstruction: pycolmap.Reconstruction,
     control_points: ControlPoints,
+    *,
+    cam0_only: bool = False,
+    baseline: np.ndarray | None = None,
+    scale: float = 1.0,
 ) -> None:
     """
     Triangulate control points and add to control_points dict.
@@ -179,11 +184,15 @@ def run_control_point_triangulation(
     Args:
         reconstruction (pycolmap.Reconstruction): The COLMAP reconstruction.
         control_points (ControlPoints): The control points dictionary.
+        cam0_only: Restrict triangulation to cam0 for initialization.
+        baseline: Metric cam1-from-cam0 translation for monocular estimates.
+        scale: Metres per trajectory unit.
     """
 
     image_names_to_ids = {
         image.name: image_id
         for image_id, image in reconstruction.images.items()
+        if not cam0_only or image.camera_id == CAM0_ID
     }
 
     for _, cp in tqdm(
@@ -205,7 +214,11 @@ def run_control_point_triangulation(
             image = reconstruction.images[id]
             detection = cp.image_name_to_detection[image_name]
             pixel_points.append(detection)
-            cam_from_worlds.append(image.cam_from_world())
+            cam_from_worlds.append(
+                image.cam_from_world()
+                if baseline is None
+                else scaled_pose(image, baseline, scale)
+            )
             cameras.append(reconstruction.cameras[image.camera_id])
             image_ids_and_centers.append((id, detection))
 
