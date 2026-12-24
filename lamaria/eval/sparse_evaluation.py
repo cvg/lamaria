@@ -119,18 +119,17 @@ def evaluate_monocular(
     if initial is None:
         logger.error("Cannot initialize monocular scale from cam0")
         return None
-    mono = SparseEvalVariables.create_from_inputs(active, initial)
-    summary = _solve(reconstruction, mono)
-    scale = mono.sim3d.scale
-    if not summary.IsSolutionUsable() or not np.isfinite(scale) or scale <= 0:
-        logger.error("Invalid cam0 alignment")
+    # Keep cam0 outliers from biasing the baseline before stereo triangulation.
+    scale = initial.scale
+    if not np.isfinite(scale) or scale <= 0:
+        logger.error("Invalid cam0 scale")
         return None
 
     baseline = cam1_from_cam0_translation(reconstruction)
     run_control_point_triangulation(
         reconstruction, active, baseline=baseline, scale=scale
     )
-    joint = SparseEvalVariables.create_from_inputs(active, mono.sim3d)
+    joint = SparseEvalVariables.create_from_inputs(active, initial)
     joint.baseline = baseline
     summary = _solve(reconstruction, joint)
     scale = joint.sim3d.scale

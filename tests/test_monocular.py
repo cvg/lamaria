@@ -183,7 +183,7 @@ class MonocularTest(unittest.TestCase):
                 ) as solve:
                     result = evaluation.evaluate_monocular(rec, points)
                 self.assertIsNotNone(result)
-                self.assertEqual(solve.call_count, 2)
+                solve.assert_called_once()
                 self.assertAlmostEqual(
                     result.alignment.scale * factor, 1.0, places=5
                 )
@@ -194,6 +194,21 @@ class MonocularTest(unittest.TestCase):
                         for i, _ in points[4].inlier_detections
                     )
                 )
+
+    def test_stereo_initialization_uses_robust_scale_with_outlier(self):
+        rec, points = scene(2.0)
+        points[0].topo[0] += 20.0
+        pycolmap.set_random_seed(0)
+        with patch.object(
+            evaluation,
+            "run_control_point_triangulation",
+            wraps=evaluation.run_control_point_triangulation,
+        ) as triangulate:
+            evaluation.evaluate_monocular(rec, points)
+
+        # Check the first stereo pass before joint refinement can move scale.
+        stereo = triangulate.call_args_list[1]
+        self.assertAlmostEqual(stereo.kwargs["scale"], 0.5, places=5)
 
     def test_metric_rig_unchanged(self):
         rec, points = scene(1.0)
@@ -306,10 +321,10 @@ class MonocularTest(unittest.TestCase):
             result = evaluation.evaluate_monocular(rec, points)
 
         self.assertIsNotNone(result)
-        initial, refined = solve.call_args_list
-        initial_scale = initial.args[1].sim3d.scale
+        # The cam0 observations have unit scale in this scene.
+        initial_scale = 1.0
         final_scale = result.alignment.scale
-        auxiliary = refined.args[1].auxiliary[5]
+        auxiliary = solve.call_args.args[1].auxiliary[5]
         self.assertLess(final_scale, initial_scale)
 
         # The optimized point crosses cam1's image plane as scale changes.
