@@ -53,12 +53,15 @@ class SparseEvalVariables:
 def get_problem_for_sparse_alignment(
     reconstruction: pycolmap.Reconstruction,
     variables: SparseEvalVariables,
+    *,
+    alignment_loss: pyceres.LossFunction | None = None,
 ) -> tuple:
     """Create a Ceres problem for sparse alignment.
     Args:
         reconstruction (pycolmap.Reconstruction): The COLMAP reconstruction.
         variables (dict): The variables dictionary from
             create_variables_for_sparse_evaluation.
+        alignment_loss: Optional loss on covariance-whitened 3D residuals.
 
     Returns:
         problem (pyceres.Problem): The Ceres problem.
@@ -70,6 +73,7 @@ def get_problem_for_sparse_alignment(
         problem,
         reconstruction,
         variables,
+        alignment_loss=alignment_loss,
     )
     solver_options = pyceres.SolverOptions()
     solver_options.minimizer_progress_to_stdout = True
@@ -82,6 +86,8 @@ def add_residuals_for_sparse_eval(
     problem,
     reconstruction: pycolmap.Reconstruction,
     variables: SparseEvalVariables,
+    *,
+    alignment_loss: pyceres.LossFunction | None = None,
 ) -> pyceres.Problem:
     """Add alignment residuals to the Ceres problem.
 
@@ -92,11 +98,14 @@ def add_residuals_for_sparse_eval(
         problem (pyceres.Problem): The Ceres problem.
         reconstruction (pycolmap.Reconstruction): The COLMAP reconstruction.
         variables (SparseEvalVariables): The sparse evaluation variables.
+        alignment_loss: Loss for survey constraints only. Defaults to L2.
     """
     if variables.control_points is None or variables.sim3d is None:
         return problem
 
     loss = pyceres.TrivialLoss()
+    if alignment_loss is None:
+        alignment_loss = loss
 
     for tag_id, cp in variables.control_points.items():
         tri = copy.deepcopy(cp.triangulated)
@@ -129,7 +138,7 @@ def add_residuals_for_sparse_eval(
         )
         problem.add_residual_block(
             cost,
-            loss,
+            alignment_loss,
             [
                 tri,
                 variables.sim3d.rotation.quat,
