@@ -143,19 +143,15 @@ class SparseAlignmentTest(unittest.TestCase):
     def test_clean_loop(self):
         for result in (
             fit("clean"),
-            fit("clean", alignment_loss=pyceres.HuberLoss(3)),
+            fit("clean", alignment_loss=pyceres.TrivialLoss()),
         ):
             np.testing.assert_allclose(calculate_error(result), 0, atol=1e-6)
             self.assertAlmostEqual(float(result.alignment.scale), 1)
             self.assertEqual(calculate_control_point_score(result), 100)
 
     def test_jump_preserves_good_points_without_excluding_bad_ones(self):
-        default = fit("last10")
-        explicit = fit("last10", alignment_loss=pyceres.TrivialLoss())
-        np.testing.assert_allclose(
-            calculate_error(default), calculate_error(explicit)
-        )
-        robust = fit("last10", alignment_loss=pyceres.HuberLoss(3))
+        robust = fit("last10")
+        l2 = fit("last10", alignment_loss=pyceres.TrivialLoss())
         errors = calculate_error(robust)
         self.assertEqual(len(errors), 20)
         self.assertTrue(np.all(errors[:18] < 0.2))
@@ -163,13 +159,13 @@ class SparseAlignmentTest(unittest.TestCase):
         self.assertAlmostEqual(float(robust.alignment.scale), 1, delta=0.01)
         self.assertGreater(
             calculate_control_point_score(robust),
-            calculate_control_point_score(default),
+            calculate_control_point_score(l2),
         )
         self.assertTrue(80 < calculate_control_point_score(robust) <= 90)
 
     def test_recovery_and_bounded_error(self):
         def score(case):
-            result = fit(case, alignment_loss=pyceres.HuberLoss(3))
+            result = fit(case)
             return calculate_control_point_score(result)
 
         # A 100 m jump at halfway lasts either 4 or 10 of the 20 tags.

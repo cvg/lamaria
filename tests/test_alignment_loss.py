@@ -38,17 +38,18 @@ def test_loss_only_changes_whitened_survey_residuals():
         )
         return np.abs(problem.evaluate_residuals())
 
-    default = residuals()
-    np.testing.assert_allclose(default, [10, 0, 10, 0, 0])
+    l2 = residuals(alignment_loss=pyceres.TrivialLoss())
+    np.testing.assert_allclose(l2, [10, 0, 10, 0, 0])
+    np.testing.assert_allclose(
+        residuals(), residuals(alignment_loss=pyceres.HuberLoss(3))
+    )
     for loss in (pyceres.HuberLoss(3), pyceres.CauchyLoss(3)):
         robust = residuals(alignment_loss=loss)
-        np.testing.assert_allclose(robust[:2], default[:2])
-        assert 0 < robust[2] < default[2]
+        np.testing.assert_allclose(robust[:2], l2[:2])
+        assert 0 < robust[2] < l2[2]
     np.testing.assert_array_equal(point.triangulated, [0, 0, 3])
 
     # Below the Huber transition, a 2 cm discrepancy at 2 cm sigma
-    # must have the same weight as the default least-squares residual.
+    # must have the same weight as the least-squares residual.
     point.topo[0] = 0.02
-    np.testing.assert_allclose(
-        residuals(alignment_loss=pyceres.HuberLoss(3)), [10, 0, 1, 0, 0]
-    )
+    np.testing.assert_allclose(residuals(), [10, 0, 1, 0, 0])
